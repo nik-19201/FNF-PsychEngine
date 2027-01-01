@@ -5,23 +5,16 @@ import openfl.text.TextField;
 import openfl.text.TextFormat;
 import openfl.system.System;
 
-/**
-	The FPS class provides an easy-to-use monitor to display
-	the current frame rate of an OpenFL project
-**/
 class FPSCounter extends TextField
 {
-	/**
-		The current frame rate, expressed using frames-per-second
-	**/
 	public var currentFPS(default, null):Int;
 
-	/**
-		The current memory usage (WARNING: this is NOT your total program memory usage, rather it shows the garbage collector memory)
-	**/
 	public var memoryMegas(get, never):Float;
 
 	@:noCompletion private var times:Array<Float>;
+	@:noCompletion private var _headIndex:Int = 0;
+	@:noCompletion private var _lastFPS:Int = -1;
+	@:noCompletion private var _lastMem:Float = -1;
 
 	public function new(x:Float = 10, y:Float = 10, color:Int = 0x000000)
 	{
@@ -41,32 +34,42 @@ class FPSCounter extends TextField
 		times = [];
 	}
 
-	var deltaTimeout:Float = 0.0;
+	var deltaTimeout:Float = 250.0;
 
-	// Event Handlers
 	private override function __enterFrame(deltaTime:Float):Void
 	{
+		if (!visible) return;
+
 		final now:Float = haxe.Timer.stamp() * 1000;
 		times.push(now);
-		while (times[0] < now - 1000) times.shift();
-		// prevents the overlay from updating every frame, why would you need to anyways @crowplexus
-		if (deltaTimeout < 50) {
-			deltaTimeout += deltaTime;
-			return;
+		final cutoff:Float = now - 1000;
+		while (_headIndex < times.length && times[_headIndex] < cutoff) {
+			_headIndex++;
+		}
+		if (_headIndex > 64) {
+			times.splice(0, _headIndex);
+			_headIndex = 0;
 		}
 
-		currentFPS = times.length < FlxG.updateFramerate ? times.length : FlxG.updateFramerate;		
-		updateText();
+		deltaTimeout += deltaTime;
+		if (deltaTimeout < 250) return;
 		deltaTimeout = 0.0;
+
+		final count:Int = times.length - _headIndex;
+		currentFPS = count < FlxG.updateFramerate ? count : FlxG.updateFramerate;
+		updateText();
 	}
 
-	public dynamic function updateText():Void { // so people can override it in hscript
-		text = 'FPS: ${currentFPS}'
-		+ '\nMemory: ${flixel.util.FlxStringUtil.formatBytes(memoryMegas)}';
+	public dynamic function updateText():Void {
+		final mem:Float = memoryMegas;
+		if (currentFPS == _lastFPS && mem == _lastMem) return;
+		_lastFPS = currentFPS;
+		_lastMem = mem;
 
-		textColor = 0xFFFFFFFF;
-		if (currentFPS < FlxG.drawFramerate * 0.5)
-			textColor = 0xFFFF0000;
+		text = 'FPS: ${currentFPS}'
+		+ '\nMemory: ${flixel.util.FlxStringUtil.formatBytes(mem)}';
+
+		textColor = currentFPS < FlxG.drawFramerate * 0.5 ? 0xFFFF0000 : 0xFFFFFFFF;
 	}
 
 	inline function get_memoryMegas():Float
