@@ -1603,38 +1603,40 @@ class FunkinLua {
 	}
 
 	//main
-	public var lastCalledFunction:String = '';
+		public var lastCalledFunction:String = '';
 	public static var lastCalledScript:FunkinLua = null;
+	private var _missingFuncs:Map<String, Bool> = new Map<String, Bool>();
 	public function call(func:String, args:Array<Dynamic>):Dynamic {
-		if(closed) return LuaUtils.Function_Continue;
+		if(closed || lua == null || _missingFuncs.exists(func)) return LuaUtils.Function_Continue;
 
 		lastCalledFunction = func;
 		lastCalledScript = this;
 		try {
-			if(lua == null) return LuaUtils.Function_Continue;
-
 			Lua.getglobal(lua, func);
 			var type:Int = Lua.type(lua, -1);
 
 			if (type != Lua.LUA_TFUNCTION) {
 				if (type > Lua.LUA_TNIL)
 					luaTrace("ERROR (" + func + "): attempt to call a " + LuaUtils.typeToString(type) + " value", false, false, FlxColor.RED);
+				else if (type == Lua.LUA_TNIL)
+					_missingFuncs.set(func, true);
 
 				Lua.pop(lua, 1);
 				return LuaUtils.Function_Continue;
 			}
 
-			for (arg in args) Convert.toLua(lua, arg);
-			var status:Int = Lua.pcall(lua, args.length, 1, 0);
+			final argCount:Int = args != null ? args.length : 0;
+			if (argCount > 0) {
+				for (i in 0...argCount) Convert.toLua(lua, args[i]);
+			}
+			var status:Int = Lua.pcall(lua, argCount, 1, 0);
 
-			// Checks if it's not successful, then show a error.
 			if (status != Lua.LUA_OK) {
 				var error:String = getErrorMessage(status);
 				luaTrace("ERROR (" + func + "): " + error, false, false, FlxColor.RED);
 				return LuaUtils.Function_Continue;
 			}
 
-			// If successful, pass and then return the result.
 			var result:Dynamic = cast Convert.fromLua(lua, -1);
 			if (result == null) result = LuaUtils.Function_Continue;
 
@@ -1653,6 +1655,7 @@ class FunkinLua {
 			return;
 		}
 
+		_missingFuncs.remove(variable);
 		Convert.toLua(lua, data);
 		Lua.setglobal(lua, variable);
 	}
