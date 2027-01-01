@@ -76,13 +76,10 @@ class Main extends Sprite
 		#end
 
 		// Credits to MAJigsaw77 (he's the og author for this code)
-		#if android
+				#if android
 		Sys.setCwd(Path.addTrailingSlash(Context.getExternalFilesDir()));
 		#elseif ios
 		Sys.setCwd(lime.system.System.applicationStorageDirectory);
-		#end
-		#if VIDEOS_ALLOWED
-		hxvlc.util.Handle.init(#if (hxvlc >= "1.8.0")  ['--no-lua'] #end);
 		#end
 
 		#if LUA_ALLOWED
@@ -166,9 +163,10 @@ class Main extends Sprite
 		}
 		#end
 
-		#if (linux || mac) // fix the app icon not showing up on the Linux Panel / Mac Dock
+		#if linux
 		var icon = Image.fromFile("icon.png");
-		Lib.current.stage.window.setIcon(icon);
+		if (icon != null)
+			Lib.current.stage.window.setIcon(icon);
 		#end
 
 		#if html5
@@ -184,8 +182,16 @@ class Main extends Sprite
 		Lib.current.loaderInfo.uncaughtErrorEvents.addEventListener(UncaughtErrorEvent.UNCAUGHT_ERROR, onCrash);
 		#end
 
+		#if VIDEOS_ALLOWED
+		haxe.Timer.delay(function() {
+			hxvlc.util.Handle.init(#if (hxvlc >= "1.8.0") ['--no-lua'] #end);
+		}, 100);
+		#end
+
 		#if DISCORD_ALLOWED
-		DiscordClient.prepare();
+		haxe.Timer.delay(function() {
+			DiscordClient.prepare();
+		}, 150);
 		#end
 
 		// shader coords fix
