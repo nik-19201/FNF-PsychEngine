@@ -419,19 +419,20 @@ class HScript extends Iris
 	}
 	#end
 
-	override function call(funcToRun:String, ?args:Array<Dynamic>):IrisCall {
-		if (funcToRun == null || interp == null) return null;
+ private static final _emptyArgs:Array<Dynamic> = [];
+ override function call(funcToRun:String, ?args:Array<Dynamic>):IrisCall {
+ 	if (funcToRun == null || interp == null) return null;
 
-		if (!exists(funcToRun)) {
-			Iris.error('No function named: $funcToRun', this.interp.posInfos());
-			return null;
-		}
+ 	final func:Dynamic = interp.variables.get(funcToRun);
+ 	if (func == null) {
+ 		Iris.error('No function named: $funcToRun', this.interp.posInfos());
+ 		return null;
+ 	}
 
-		try {
-			var func:Dynamic = interp.variables.get(funcToRun); // function signature
-			final ret = Reflect.callMethod(null, func, args ?? []);
-			return {funName: funcToRun, signature: func, returnValue: ret};
-		}
+ 	try {
+ 		final ret = Reflect.callMethod(null, func, args ?? _emptyArgs);
+ 		return {funName: funcToRun, signature: func, returnValue: ret};
+ 	}
 		catch(e:IrisError) {
 			var pos:HScriptInfos = cast this.interp.posInfos();
 			pos.funcName = funcToRun;
@@ -527,17 +528,17 @@ class CustomFlxColor {
 
 class CustomInterp extends crowplexus.hscript.Interp
 {
-	public var parentInstance(default, set):Dynamic = [];
-	private var _instanceFields:Array<String>;
+	public var parentInstance(default, set):Dynamic = null;
+	private var _instanceFields:Map<String, Bool> = new Map<String, Bool>();
 	function set_parentInstance(inst:Dynamic):Dynamic
 	{
 		parentInstance = inst;
+		_instanceFields.clear();
 		if(parentInstance == null)
-		{
-			_instanceFields = [];
 			return inst;
-		}
-		_instanceFields = Type.getInstanceFields(Type.getClass(inst));
+
+		for(field in Type.getInstanceFields(Type.getClass(inst)))
+			_instanceFields.set(field, true);
 		return inst;
 	}
 
@@ -579,7 +580,7 @@ class CustomInterp extends crowplexus.hscript.Interp
 			return v;
 		}
 
-		if(parentInstance != null && _instanceFields.contains(id)) {
+		if(parentInstance != null && _instanceFields.exists(id)) {
 			var v = Reflect.getProperty(parentInstance, id);
 			return v;
 		}
