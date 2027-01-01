@@ -64,11 +64,13 @@ class TitleState extends MusicBeatState
 	var easterEggKeysBuffer:String = '';
 	#end
 
-	override public function create():Void
+		override public function create():Void
 	{
-		Paths.clearStoredMemory();
+		if (initialized)
+			Paths.clearStoredMemory();
 		super.create();
-		Paths.clearUnusedMemory();
+		if (initialized)
+			Paths.clearUnusedMemory();
 
 		if(!initialized)
 		{
@@ -208,7 +210,9 @@ class TitleState extends MusicBeatState
 		else
 			initialized = true;
 
-		// credGroup.add(credTextShit);
+		#if mac
+		FlxG.resizeGame(FlxG.width, FlxG.height);
+		#end
 	}
 
 	// JSON data
@@ -523,8 +527,8 @@ class TitleState extends MusicBeatState
 			switch (sickBeats)
 			{
 				case 1:
-					//FlxG.sound.music.stop();
-					FlxG.sound.playMusic(Paths.music('freakyMenu'), 0);
+					if (FlxG.sound.music == null || !FlxG.sound.music.playing)
+						FlxG.sound.playMusic(Paths.music('freakyMenu'), 0);
 					FlxG.sound.music.fadeIn(4, 0, 0.7);
 				case 2:
 					createCoolText(['Psych Engine by'], 40);
