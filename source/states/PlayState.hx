@@ -1670,6 +1670,7 @@ class PlayState extends MusicBeatState
 	var freezeCamera:Bool = false;
 	var allowDebugKeys:Bool = true;
 
+		private var _lastTimeSeconds:Int = -1;
 	override public function update(elapsed:Float)
 	{
 		if(!inCutscene && !paused && !freezeCamera) {
@@ -1677,7 +1678,7 @@ class PlayState extends MusicBeatState
 			var idleAnim:Bool = (boyfriend.getAnimationName().startsWith('idle') || boyfriend.getAnimationName().startsWith('danceLeft') || boyfriend.getAnimationName().startsWith('danceRight'));
 			if(!startingSong && !endingSong && idleAnim) {
 				boyfriendIdleTime += elapsed;
-				if(boyfriendIdleTime >= 0.15) { // Kind of a mercy thing for making the achievement easier to get as it's apparently frustrating to some playerss
+				if(boyfriendIdleTime >= 0.15) {
 					boyfriendIdled = true;
 				}
 			} else {
@@ -1689,8 +1690,11 @@ class PlayState extends MusicBeatState
 
 		super.update(elapsed);
 
-		setOnScripts('curDecStep', curDecStep);
-		setOnScripts('curDecBeat', curDecBeat);
+		final hasScripts:Bool = (#if LUA_ALLOWED luaArray.length > 0 || #end #if HSCRIPT_ALLOWED hscriptArray.length > 0 || #end false);
+		if (hasScripts) {
+			setOnScripts('curDecStep', curDecStep);
+			setOnScripts('curDecBeat', curDecBeat);
+		}
 
 		if(botplayTxt != null && botplayTxt.visible) {
 			botplaySine += 180 * elapsed;
@@ -1749,8 +1753,10 @@ class PlayState extends MusicBeatState
 			var secondsTotal:Int = Math.floor(songCalc / 1000);
 			if(secondsTotal < 0) secondsTotal = 0;
 
-			if(ClientPrefs.data.timeBarType != 'Song Name')
+			if(ClientPrefs.data.timeBarType != 'Song Name' && secondsTotal != _lastTimeSeconds) {
+				_lastTimeSeconds = secondsTotal;
 				timeTxt.text = FlxStringUtil.formatTime(secondsTotal, false);
+			}
 		}
 
 		if (camZooming)
@@ -1763,7 +1769,6 @@ class PlayState extends MusicBeatState
 		FlxG.watch.addQuick("beatShit", curBeat);
 		FlxG.watch.addQuick("stepShit", curStep);
 
-		// RESET = Quick Game Over Screen
 		if (!ClientPrefs.data.noReset && controls.RESET && canReset && !inCutscene && startedCountdown && !endingSong)
 		{
 			health = 0;
@@ -1827,7 +1832,6 @@ class PlayState extends MusicBeatState
 
 							if(daNote.isSustainNote && strum.sustainReduce) daNote.clipToStrumNote(strum);
 
-							// Kill extremely late notes and cause misses
 							if (Conductor.songPosition - daNote.strumTime > noteKillOffset)
 							{
 								if (daNote.mustPress && !cpuControlled && !daNote.ignoreNote && !endingSong && (daNote.tooLate || !daNote.wasGoodHit))
@@ -1858,14 +1862,15 @@ class PlayState extends MusicBeatState
 				KillNotes();
 				FlxG.sound.music.onComplete();
 			}
-			if(FlxG.keys.justPressed.TWO) { //Go 10 seconds into the future :O
+			if(FlxG.keys.justPressed.TWO) {
 				setSongTime(Conductor.songPosition + 10000);
 				clearNotesBefore(Conductor.songPosition);
 			}
 		}
 		#end
 
-		setOnScripts('botPlay', cpuControlled);
+		if (hasScripts)
+			setOnScripts('botPlay', cpuControlled);
 		callOnScripts('onUpdatePost', [elapsed]);
 	}
 
@@ -2815,45 +2820,50 @@ class PlayState extends MusicBeatState
 	}
 
 	// Hold notes
+		private var _holdArray:Array<Bool> = [false, false, false, false];
+	private var _pressArray:Array<Bool> = [false, false, false, false];
+	private var _releaseArray:Array<Bool> = [false, false, false, false];
 	private function keysCheck():Void
 	{
-		// HOLDING
-		var holdArray:Array<Bool> = [];
-		var pressArray:Array<Bool> = [];
-		var releaseArray:Array<Bool> = [];
-		for (key in keysArray)
+		var anyHold:Bool = false;
+		var anyPress:Bool = false;
+		var anyRelease:Bool = false;
+		for (i in 0...keysArray.length)
 		{
-			holdArray.push(controls.pressed(key));
-			pressArray.push(controls.justPressed(key));
-			releaseArray.push(controls.justReleased(key));
+			final key = keysArray[i];
+			final h = controls.pressed(key);
+			final p = controls.justPressed(key);
+			final r = controls.justReleased(key);
+			_holdArray[i] = h;
+			_pressArray[i] = p;
+			_releaseArray[i] = r;
+			if (h) anyHold = true;
+			if (p) anyPress = true;
+			if (r) anyRelease = true;
 		}
 
-		// TO DO: Find a better way to handle controller inputs, this should work for now
-		if(controls.controllerMode && pressArray.contains(true))
-			for (i in 0...pressArray.length)
-				if(pressArray[i] && strumsBlocked[i] != true)
+		if(controls.controllerMode && anyPress)
+			for (i in 0..._pressArray.length)
+				if(_pressArray[i] && strumsBlocked[i] != true)
 					keyPressed(i);
 
 		if (startedCountdown && !inCutscene && !boyfriend.stunned && generatedMusic)
 		{
 			if (notes.length > 0) {
-				for (n in notes) { // I can't do a filter here, that's kinda awesome
+				for (n in notes) {
 					var canHit:Bool = (n != null && !strumsBlocked[n.noteData] && n.canBeHit
 						&& n.mustPress && !n.tooLate && !n.wasGoodHit && !n.blockHit);
 
 					if (guitarHeroSustains)
 						canHit = canHit && n.parent != null && n.parent.wasGoodHit;
 
-					if (canHit && n.isSustainNote) {
-						var released:Bool = !holdArray[n.noteData];
-
-						if (!released)
-							goodNoteHit(n);
+					if (canHit && n.isSustainNote && _holdArray[n.noteData]) {
+						goodNoteHit(n);
 					}
 				}
 			}
 
-			if (!holdArray.contains(true) || endingSong)
+			if (!anyHold || endingSong)
 				playerDance();
 
 			#if ACHIEVEMENTS_ALLOWED
@@ -2861,13 +2871,11 @@ class PlayState extends MusicBeatState
 			#end
 		}
 
-		// TO DO: Find a better way to handle controller inputs, this should work for now
-		if((controls.controllerMode || strumsBlocked.contains(true)) && releaseArray.contains(true))
-			for (i in 0...releaseArray.length)
-				if(releaseArray[i] || strumsBlocked[i] == true)
+		if((controls.controllerMode || strumsBlocked.contains(true)) && anyRelease)
+			for (i in 0..._releaseArray.length)
+				if(_releaseArray[i] || strumsBlocked[i] == true)
 					keyReleased(i);
 	}
-
 	function noteMiss(daNote:Note):Void { //You didn't hit the key and let it go offscreen, also used by Hurt Notes
 		//Dupe note remove
 		notes.forEachAlive(function(note:Note) {
@@ -3350,14 +3358,28 @@ class PlayState extends MusicBeatState
 	}
 	#end
 
+	private static final _emptyScriptArgs:Array<Dynamic> = [];
+	private static final _emptyScriptExclusions:Array<String> = [];
+	private static final _defaultExcludeValues:Array<Dynamic> = [LuaUtils.Function_Continue];
 	public function callOnScripts(funcToCall:String, args:Array<Dynamic> = null, ignoreStops = false, exclusions:Array<String> = null, excludeValues:Array<Dynamic> = null):Dynamic {
-		var returnVal:Dynamic = LuaUtils.Function_Continue;
-		if(args == null) args = [];
-		if(exclusions == null) exclusions = [];
-		if(excludeValues == null) excludeValues = [LuaUtils.Function_Continue];
+		#if LUA_ALLOWED
+		final hasLuas = luaArray != null && luaArray.length > 0;
+		#else
+		final hasLuas = false;
+		#end
+		#if HSCRIPT_ALLOWED
+		final hasHScripts = hscriptArray != null && hscriptArray.length > 0;
+		#else
+		final hasHScripts = false;
+		#end
+		if(!hasLuas && !hasHScripts) return LuaUtils.Function_Continue;
 
-		var result:Dynamic = callOnLuas(funcToCall, args, ignoreStops, exclusions, excludeValues);
-		if(result == null || excludeValues.contains(result)) result = callOnHScript(funcToCall, args, ignoreStops, exclusions, excludeValues);
+		if(args == null) args = _emptyScriptArgs;
+		if(exclusions == null) exclusions = _emptyScriptExclusions;
+		if(excludeValues == null) excludeValues = _defaultExcludeValues;
+
+		var result:Dynamic = hasLuas ? callOnLuas(funcToCall, args, ignoreStops, exclusions, excludeValues) : LuaUtils.Function_Continue;
+		if(hasHScripts && (result == null || excludeValues.contains(result))) result = callOnHScript(funcToCall, args, ignoreStops, exclusions, excludeValues);
 		return result;
 	}
 
