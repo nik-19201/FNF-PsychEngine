@@ -32,8 +32,9 @@ jobs:
       - name: Restore build cache
         uses: actions/cache@v4
         with:
-          key: psych-mac-arm64-v2-${{ hashFiles('setup/**') }}
+          key: psych-mac-arm64-v3-${{ hashFiles('setup/**') }}
           restore-keys: |
+            psych-mac-arm64-v3-
             psych-mac-arm64-v2-
           path: |
             ~/haxelib/
@@ -58,9 +59,13 @@ jobs:
       - name: Compile
         run: |
           NCPU=$(sysctl -n hw.ncpu)
-          if [ ! -f "$HOME/haxelib/lime/.arm64_rebuilt_v2" ]; then
+          if [ ! -f "$HOME/haxelib/lime/.arm64_rebuilt_v3" ]; then
             haxelib run lime rebuild mac -arm64 -nocolor -release -DHXCPP_COMPILE_THREADS=$NCPU
-            touch "$HOME/haxelib/lime/.arm64_rebuilt_v2"
+            LIME_DIR=$(find "$HOME/haxelib/lime" -maxdepth 1 -mindepth 1 -type d | head -n 1)
+            if [ -f "$LIME_DIR/ndll/MacArm64/lime.ndll" ]; then
+              cp -f "$LIME_DIR/ndll/MacArm64/lime.ndll" "$LIME_DIR/ndll/Mac64/lime.ndll"
+            fi
+            touch "$HOME/haxelib/lime/.arm64_rebuilt_v3"
           fi
           haxelib run lime build mac -arm64 --app-version="1.0.4-${{ github.run_id }}" -D officialBuild -DHXCPP_COMPILE_THREADS=$NCPU
 
