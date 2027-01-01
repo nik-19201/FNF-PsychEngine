@@ -108,35 +108,21 @@ class FreeplayState extends MusicBeatState
 		add(bg);
 		bg.screenCenter();
 
-		grpSongs = new FlxTypedGroup<Alphabet>();
+				grpSongs = new FlxTypedGroup<Alphabet>();
 		add(grpSongs);
+
+		if(curSelected >= songs.length) curSelected = 0;
 
 		for (i in 0...songs.length)
 		{
-			var songText:Alphabet = new Alphabet(90, 320, songs[i].songName, true);
-			songText.targetY = i;
-			grpSongs.add(songText);
-
-			songText.scaleX = Math.min(1, 980 / songText.width);
-			songText.snapToPosition();
-
-			Mods.currentModDirectory = songs[i].folder;
-			var icon:HealthIcon = new HealthIcon(songs[i].songCharacter);
-			icon.sprTracker = songText;
-
-			
-			// too laggy with a lot of songs, so i had to recode the logic for it
-			songText.visible = songText.active = songText.isMenuItem = false;
-			icon.visible = icon.active = false;
-
-			// using a FlxGroup is too much fuss!
-			iconArray.push(icon);
-			add(icon);
-
-			// songText.x += 40;
-			// DONT PUT X IN THE FIRST PARAMETER OF new ALPHABET() !!
-			// songText.screenCenter(X);
+			grpSongs.add(null);
+			iconArray.push(null);
 		}
+
+		final preloadMin:Int = Std.int(Math.max(0, curSelected - _drawDistance - 1));
+		final preloadMax:Int = Std.int(Math.min(songs.length, curSelected + _drawDistance + 2));
+		for (i in preloadMin...preloadMax)
+			ensureSongEntry(i);
 		WeekData.setDirectoryFromWeek();
 
 		scoreText = new FlxText(FlxG.width * 0.7, 5, 0, "", 32);
@@ -223,6 +209,8 @@ class FreeplayState extends MusicBeatState
 		if (FlxG.sound.music.volume < 0.7)
 			FlxG.sound.music.volume += 0.5 * elapsed;
 
+		final prevScore:Int = lerpScore;
+		final prevRating:Float = lerpRating;
 		lerpScore = Math.floor(FlxMath.lerp(intendedScore, lerpScore, Math.exp(-elapsed * 24)));
 		lerpRating = FlxMath.lerp(intendedRating, lerpRating, Math.exp(-elapsed * 12));
 
@@ -231,20 +219,22 @@ class FreeplayState extends MusicBeatState
 		if (Math.abs(lerpRating - intendedRating) <= 0.01)
 			lerpRating = intendedRating;
 
-		var ratingSplit:Array<String> = Std.string(CoolUtil.floorDecimal(lerpRating * 100, 2)).split('.');
-		if(ratingSplit.length < 2) //No decimals, add an empty space
-			ratingSplit.push('');
-		
-		while(ratingSplit[1].length < 2) //Less than 2 decimals in it, add decimals then
-			ratingSplit[1] += '0';
-
 		var shiftMult:Int = 1;
 		if(FlxG.keys.pressed.SHIFT) shiftMult = 3;
 
 		if (!player.playingMusic)
 		{
-			scoreText.text = Language.getPhrase('personal_best', 'PERSONAL BEST: {1} ({2}%)', [lerpScore, ratingSplit.join('.')]);
-			positionHighscore();
+			if (lerpScore != prevScore || lerpRating != prevRating || scoreText.text.length == 0)
+			{
+				var ratingSplit:Array<String> = Std.string(CoolUtil.floorDecimal(lerpRating * 100, 2)).split('.');
+				if(ratingSplit.length < 2)
+					ratingSplit.push('');
+				while(ratingSplit[1].length < 2)
+					ratingSplit[1] += '0';
+
+				scoreText.text = Language.getPhrase('personal_best', 'PERSONAL BEST: {1} ({2}%)', [lerpScore, ratingSplit.join('.')]);
+				positionHighscore();
+			}
 			
 			if(songs.length > 1)
 			{
@@ -527,17 +517,16 @@ class FreeplayState extends MusicBeatState
 			FlxTween.color(bg, 1, bg.color, intendedColor);
 		}
 
-		for (num => item in grpSongs.members)
+		ensureSongEntry(curSelected);
+		for (num in _lastVisibles)
 		{
+			var item:Alphabet = grpSongs.members[num];
 			var icon:HealthIcon = iconArray[num];
-			item.alpha = 0.6;
-			icon.alpha = 0.6;
-			if (item.targetY == curSelected)
-			{
-				item.alpha = 1;
-				icon.alpha = 1;
-			}
+			if (item != null) item.alpha = (num == curSelected) ? 1 : 0.6;
+			if (icon != null) icon.alpha = (num == curSelected) ? 1 : 0.6;
 		}
+		if (grpSongs.members[curSelected] != null) grpSongs.members[curSelected].alpha = 1;
+		if (iconArray[curSelected] != null) iconArray[curSelected].alpha = 1;
 		
 		Mods.currentModDirectory = songs[curSelected].folder;
 		PlayState.storyWeek = songs[curSelected].week;
@@ -570,33 +559,62 @@ class FreeplayState extends MusicBeatState
 		diffText.x -= diffText.width / 2;
 	}
 
-	var _drawDistance:Int = 4;
-	var _lastVisibles:Array<Int> = [];
-	public function updateTexts(elapsed:Float = 0.0)
-	{
-		lerpSelected = FlxMath.lerp(curSelected, lerpSelected, Math.exp(-elapsed * 9.6));
-		for (i in _lastVisibles)
-		{
-			grpSongs.members[i].visible = grpSongs.members[i].active = false;
-			iconArray[i].visible = iconArray[i].active = false;
-		}
-		_lastVisibles = [];
+ private function ensureSongEntry(i:Int):Void
+ {
+ 	if (i < 0 || i >= songs.length || grpSongs.members[i] != null)
+ 		return;
 
-		var min:Int = Math.round(Math.max(0, Math.min(songs.length, lerpSelected - _drawDistance)));
-		var max:Int = Math.round(Math.max(0, Math.min(songs.length, lerpSelected + _drawDistance)));
-		for (i in min...max)
-		{
-			var item:Alphabet = grpSongs.members[i];
-			item.visible = item.active = true;
-			item.x = ((item.targetY - lerpSelected) * item.distancePerItem.x) + item.startPosition.x;
-			item.y = ((item.targetY - lerpSelected) * 1.3 * item.distancePerItem.y) + item.startPosition.y;
+ 	var songText:Alphabet = new Alphabet(90, 320, songs[i].songName, true);
+ 	songText.targetY = i;
+ 	grpSongs.members[i] = songText;
 
-			var icon:HealthIcon = iconArray[i];
-			icon.visible = icon.active = true;
-			_lastVisibles.push(i);
-		}
-	}
+ 	songText.scaleX = Math.min(1, 980 / songText.width);
+ 	songText.snapToPosition();
 
+ 	final prevMod:String = Mods.currentModDirectory;
+ 	Mods.currentModDirectory = songs[i].folder;
+ 	var icon:HealthIcon = new HealthIcon(songs[i].songCharacter);
+ 	Mods.currentModDirectory = prevMod;
+ 	icon.sprTracker = songText;
+
+ 	songText.visible = songText.active = songText.isMenuItem = false;
+ 	icon.visible = icon.active = false;
+ 	songText.alpha = (i == curSelected) ? 1 : 0.6;
+ 	icon.alpha = (i == curSelected) ? 1 : 0.6;
+
+ 	iconArray[i] = icon;
+ 	add(icon);
+ }
+
+ var _drawDistance:Int = 4;
+ var _lastVisibles:Array<Int> = [];
+ public function updateTexts(elapsed:Float = 0.0)
+ {
+ 	lerpSelected = FlxMath.lerp(curSelected, lerpSelected, Math.exp(-elapsed * 9.6));
+ 	for (i in _lastVisibles)
+ 	{
+ 		if (grpSongs.members[i] != null)
+ 			grpSongs.members[i].visible = grpSongs.members[i].active = false;
+ 		if (iconArray[i] != null)
+ 			iconArray[i].visible = iconArray[i].active = false;
+ 	}
+ 	_lastVisibles.resize(0);
+
+ 	var min:Int = Math.round(Math.max(0, Math.min(songs.length, lerpSelected - _drawDistance)));
+ 	var max:Int = Math.round(Math.max(0, Math.min(songs.length, lerpSelected + _drawDistance)));
+ 	for (i in min...max)
+ 	{
+ 		ensureSongEntry(i);
+ 		var item:Alphabet = grpSongs.members[i];
+ 		item.visible = item.active = true;
+ 		item.x = ((item.targetY - lerpSelected) * item.distancePerItem.x) + item.startPosition.x;
+ 		item.y = ((item.targetY - lerpSelected) * 1.3 * item.distancePerItem.y) + item.startPosition.y;
+
+ 		var icon:HealthIcon = iconArray[i];
+ 		icon.visible = icon.active = true;
+ 		_lastVisibles.push(i);
+ 	}
+ }
 	override function destroy():Void
 	{
 		super.destroy();
