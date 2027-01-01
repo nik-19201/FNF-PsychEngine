@@ -1,0 +1,134 @@
+name: Build (Fallback)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Target platform to build'
+        required: true
+        default: 'macos'
+        type: choice
+        options:
+          - macos
+          - windows
+          - linux
+          - all
+      mac_runner:
+        description: 'Backup macOS runner'
+        required: true
+        default: 'macos-14'
+        type: choice
+        options:
+          - macos-14
+          - macos-13
+
+env:
+  HAXE_VERSION: 4.3.6
+  HXCPP_COMPILE_CACHE: ${{ github.workspace }}/.hxcpp_cache
+
+jobs:
+  buildMac:
+    if: github.event.inputs.target == 'macos' || github.event.inputs.target == 'all'
+    runs-on: ${{ github.event.inputs.mac_runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: krdlab/setup-haxe@v2
+        with:
+          haxe-version: '4.3.6'
+
+      - name: Restore build cache
+        uses: actions/cache@v4
+        with:
+          key: psych-mac-x64-${{ hashFiles('setup/**') }}
+          restore-keys: |
+            psych-mac-x64-
+          path: |
+            ~/haxelib/
+            .hxcpp_cache/
+            export/release/macos/obj/
+
+      - name: Install Haxelib
+        run: |
+          arch -x86_64 haxelib setup ~/haxelib
+          if [ ! -d "$HOME/haxelib/lime" ]; then
+            arch -x86_64 haxelib install hxcpp > /dev/null --quiet
+            chmod +x ./setup/unix.sh
+            arch -x86_64 sh ./setup/unix.sh
+          fi
+
+      - name: Skip SScript setup mode
+        run: echo 'oy9:showMacroty8:loopCosti25y10:includeAllfg' >> ~/settings.cocoa
+
+      - name: Create Version Tag
+        run: echo "${{ github.run_id }}" > VERSION
+
+      - name: Compile
+        run: |
+          NCPU=$(sysctl -n hw.ncpu)
+          arch -x86_64 haxelib run lime build mac --app-version="1.0.4-${{ github.run_id }}" -D officialBuild -DHXCPP_COMPILE_THREADS=$NCPU
+
+      - name: Package Mac App Bundle
+        run: |
+          chmod +x export/release/macos/bin/*.app/Contents/MacOS/*
+          tar -zcvf PsychEngine-Mac.tar.gz -C export/release/macos/bin .
+
+      - name: Publish Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macBuild
+          path: PsychEngine-Mac.tar.gz
+
+  buildLinux:
+    if: github.event.inputs.target == 'linux' || github.event.inputs.target == 'all'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: krdlab/setup-haxe@v2
+        with:
+          haxe-version: '4.3.6'
+      - name: Install Haxelib
+        run: |
+          sudo apt-get update && sudo apt-get install -y libvlc-dev libvlccore-dev
+          haxelib setup ~/haxelib
+          haxelib install hxcpp > /dev/null --quiet
+          chmod +x ./setup/unix.sh
+          sh ./setup/unix.sh
+      - name: Skip SScript setup mode
+        run: echo 'oy9:showMacroty8:loopCosti25y10:includeAllfg' >> ~/settings.cocoa
+      - name: Create Version Tag
+        run: echo "${{ github.run_id }}" > VERSION
+      - name: Compile
+        run: haxelib run lime build Project.xml linux --app-version="1.0.4-${{ github.run_id }}" -D officialBuild
+      - name: Publish Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linuxBuild
+          path: export/release/linux/bin
+
+  buildWindows:
+    if: github.event.inputs.target == 'windows' || github.event.inputs.target == 'all'
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: krdlab/setup-haxe@v2
+        with:
+          haxe-version: '4.3.6'
+      - name: Install Haxelib
+        run: |
+          haxelib setup C:/haxelib
+          haxelib install hxcpp > /dev/null --quiet
+          .\"setup/windows.bat"
+        shell: cmd
+      - name: Skip SScript setup mode
+        run: echo 'oy9:showMacroty8:loopCosti25y10:includeAllfg' >> %USERPROFILE%/settings.cocoa
+        shell: cmd
+      - name: Create Version Tag
+        run: echo "${{ github.run_id }}" > VERSION
+      - name: Compile
+        run: haxelib run lime build windows --app-version="1.0.4-${{ github.run_id }}" -D officialBuild
+      - name: Publish Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windowsBuild
+          path: export/release/windows/bin
