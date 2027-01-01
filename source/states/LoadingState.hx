@@ -343,15 +343,28 @@ class LoadingState extends MusicBeatState
 
 	public static function checkLoaded():Bool
 	{
-		for (key => bitmap in requestedBitmaps)
+		if (mutex != null) mutex.acquire();
+		var keysToUpload:Array<String> = [for (k in requestedBitmaps.keys()) k];
+		final maxPerFrame:Int = (loaded >= loadMax && initialThreadCompleted) ? keysToUpload.length : 3;
+		var uploaded:Int = 0;
+		for (key in keysToUpload)
 		{
-			if (bitmap != null && Paths.cacheBitmap(originalBitmapKeys.get(key), bitmap) != null) {} //trace('finished preloading image $key');
+			if (uploaded >= maxPerFrame) break;
+			var bitmap:BitmapData = requestedBitmaps.get(key);
+			var origKey:String = originalBitmapKeys.get(key);
+			requestedBitmaps.remove(key);
+			originalBitmapKeys.remove(key);
+			if (mutex != null) mutex.release();
+
+			if (bitmap != null && Paths.cacheBitmap(origKey, bitmap) != null) {}
 			else trace('failed to cache image $key');
+
+			uploaded++;
+			if (mutex != null) mutex.acquire();
 		}
-		requestedBitmaps.clear();
-		originalBitmapKeys.clear();
-		// trace('we checked if loaded');
-		return (loaded >= loadMax && initialThreadCompleted);
+		final hasPending:Bool = requestedBitmaps.keys().hasNext();
+		if (mutex != null) mutex.release();
+		return (!hasPending && loaded >= loadMax && initialThreadCompleted);
 	}
 
 	public static function loadNextDirectory()
@@ -410,8 +423,8 @@ class LoadingState extends MusicBeatState
 	static var dontPreloadDefaultVoices:Bool = false;
 	static function _startPool()
 	{
+		if (threadPool != null) return;
 		#if MULTITHREADED_LOADING
-		// Due to the Main thread and Discord thread, we decrease it by 2.
 		var threadCount:Int = Std.int(Math.max(1, getCPUThreadsCount() - #if DISCORD_ALLOWED 2 #else 1 #end));
 		#else
 		var threadCount:Int = 1;
@@ -659,11 +672,10 @@ class LoadingState extends MusicBeatState
 
 	public static function startThreads()
 	{
-		mutex = new Mutex();
+		if (mutex == null) mutex = new Mutex();
 		loadMax = imagesToPrepare.length + soundsToPrepare.length + musicToPrepare.length + songsToPrepare.length;
 		loaded = 0;
 
-		//then start threads
 		_threadFunc();
 	}
 
@@ -674,13 +686,11 @@ class LoadingState extends MusicBeatState
 		for (music in musicToPrepare) initThread(() -> preloadSound('music/$music'), 'music $music');
 		for (song in songsToPrepare) initThread(() -> preloadSound(song, 'songs', true, false), 'song $song');
 
-		// for images, they get to have their own thread
 		for (image in imagesToPrepare) initThread(() -> preloadGraphic(image), 'image $image');
 	}
 
 	static function initThread(func:Void->Dynamic, traceData:String)
 	{
-		// trace('scheduled $func in threadPool');
 		#if debug
 		var threadSchedule = Sys.time();
 		#end
@@ -701,9 +711,9 @@ class LoadingState extends MusicBeatState
 			catch(e:Dynamic) {
 				trace('ERROR! fail on preloading $traceData: $e');
 			}
-			// mutex.acquire();
+			if (mutex != null) mutex.acquire();
 			loaded++;
-			// mutex.release();
+			if (mutex != null) mutex.release();
 		});
 	}
 
@@ -730,10 +740,10 @@ class LoadingState extends MusicBeatState
 			if(!isAnimateAtlas)
 			{
 				var split:Array<String> = img.split(',');
+				if (mutex != null) mutex.acquire();
 				for (file in split)
-				{
 					imagesToPrepare.push(file.trim());
-				}
+				if (mutex != null) mutex.release();
 			}
 			#if flxanimate
 			else
@@ -745,8 +755,9 @@ class LoadingState extends MusicBeatState
 	
 					if(Paths.fileExists('images/$img/spritemap$st.png', IMAGE))
 					{
-						//trace('found Sprite PNG');
+						if (mutex != null) mutex.acquire();
 						imagesToPrepare.push('$img/spritemap$st');
+						if (mutex != null) mutex.release();
 						break;
 					}
 				}
@@ -755,7 +766,9 @@ class LoadingState extends MusicBeatState
 	
 			if (prefixVocals != null && character.vocals_file != null && character.vocals_file.length > 0)
 			{
+				if (mutex != null) mutex.acquire();
 				songsToPrepare.push(prefixVocals + "-" + character.vocals_file);
+				if (mutex != null) mutex.release();
 				if(char == PlayState.SONG.player1) dontPreloadDefaultVoices = true;
 			}
 		}
