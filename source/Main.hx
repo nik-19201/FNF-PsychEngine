@@ -76,10 +76,15 @@ class Main extends Sprite
 		#end
 
 		// Credits to MAJigsaw77 (he's the og author for this code)
-				#if android
+		#if android
 		Sys.setCwd(Path.addTrailingSlash(Context.getExternalFilesDir()));
 		#elseif ios
 		Sys.setCwd(lime.system.System.applicationStorageDirectory);
+		#elseif mac
+		var exeDir:String = Path.directory(Sys.programPath());
+		var resDir:String = Path.normalize(Path.join([exeDir, "../Resources"]));
+		if (sys.FileSystem.exists(resDir))
+			Sys.setCwd(Path.addTrailingSlash(resDir));
 		#end
 
 		#if LUA_ALLOWED
