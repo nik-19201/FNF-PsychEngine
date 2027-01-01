@@ -31,14 +31,14 @@ jobs:
     if: github.event.inputs.target == 'macos' || github.event.inputs.target == 'all'
     runs-on: ${{ github.event.inputs.mac_runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: krdlab/setup-haxe@v2
         with:
           haxe-version: '4.3.6'
 
       - name: Restore build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           key: psych-mac-x64-${{ hashFiles('setup/**') }}
           restore-keys: |
@@ -74,7 +74,7 @@ jobs:
           tar -zcvf PsychEngine-Mac.tar.gz -C export/release/macos/bin .
 
       - name: Publish Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macBuild
           path: PsychEngine-Mac.tar.gz
@@ -83,7 +83,7 @@ jobs:
     if: github.event.inputs.target == 'linux' || github.event.inputs.target == 'all'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: krdlab/setup-haxe@v2
         with:
           haxe-version: '4.3.6'
@@ -101,7 +101,7 @@ jobs:
       - name: Compile
         run: haxelib run lime build Project.xml linux --app-version="1.0.4-${{ github.run_id }}" -D officialBuild
       - name: Publish Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: linuxBuild
           path: export/release/linux/bin
@@ -110,7 +110,7 @@ jobs:
     if: github.event.inputs.target == 'windows' || github.event.inputs.target == 'all'
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: krdlab/setup-haxe@v2
         with:
           haxe-version: '4.3.6'
@@ -128,7 +128,7 @@ jobs:
       - name: Compile
         run: haxelib run lime build windows --app-version="1.0.4-${{ github.run_id }}" -D officialBuild
       - name: Publish Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windowsBuild
           path: export/release/windows/bin
