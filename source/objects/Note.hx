@@ -351,39 +351,51 @@ class Note extends FlxSprite
 		return globalRgbShaders[noteData];
 	}
 
-	var _lastNoteOffX:Float = 0;
-	static var _lastValidChecked:String; //optimization
-	public var originalHeight:Float = 6;
-	public var correctionOffset:Float = 0; //dont mess with this
-	public function reloadNote(texture:String = '', postfix:String = '') {
-		if(texture == null) texture = '';
-		if(postfix == null) postfix = '';
+ var _lastNoteOffX:Float = 0;
+ static var _lastValidChecked:String;
+ static var _lastInvalidChecked:String;
+ public var originalHeight:Float = 6;
+ public var correctionOffset:Float = 0;
+ public function reloadNote(texture:String = '', postfix:String = '') {
+ 	if(texture == null) texture = '';
+ 	if(postfix == null) postfix = '';
 
-		var skin:String = texture + postfix;
-		if(texture.length < 1)
-		{
-			skin = PlayState.SONG != null ? PlayState.SONG.arrowSkin : null;
-			if(skin == null || skin.length < 1)
-				skin = defaultNoteSkin + postfix;
-		}
-		else rgbShader.enabled = false;
+ 	var skin:String = texture + postfix;
+ 	if(texture.length < 1)
+ 	{
+ 		skin = PlayState.SONG != null ? PlayState.SONG.arrowSkin : null;
+ 		if(skin == null || skin.length < 1)
+ 			skin = defaultNoteSkin + postfix;
+ 	}
+ 	else rgbShader.enabled = false;
 
-		var animName:String = null;
-		if(animation.curAnim != null) {
-			animName = animation.curAnim.name;
-		}
+ 	var animName:String = null;
+ 	if(animation.curAnim != null) {
+ 		animName = animation.curAnim.name;
+ 	}
 
-		var skinPixel:String = skin;
-		var lastScaleY:Float = scale.y;
-		var skinPostfix:String = getNoteSkinPostfix();
-		var customSkin:String = skin + skinPostfix;
-		var path:String = PlayState.isPixelStage ? 'pixelUI/' : '';
-		if(customSkin == _lastValidChecked || Paths.fileExists('images/' + path + customSkin + '.png', IMAGE))
-		{
-			skin = customSkin;
-			_lastValidChecked = customSkin;
-		}
-		else skinPostfix = '';
+ 	var skinPixel:String = skin;
+ 	var lastScaleY:Float = scale.y;
+ 	var skinPostfix:String = getNoteSkinPostfix();
+ 	if(skinPostfix.length > 0)
+ 	{
+ 		var customSkin:String = skin + skinPostfix;
+ 		var path:String = PlayState.isPixelStage ? 'pixelUI/' : '';
+ 		if(customSkin == _lastValidChecked)
+ 		{
+ 			skin = customSkin;
+ 		}
+ 		else if(customSkin != _lastInvalidChecked && Paths.fileExists('images/' + path + customSkin + '.png', IMAGE))
+ 		{
+ 			skin = customSkin;
+ 			_lastValidChecked = customSkin;
+ 		}
+ 		else
+ 		{
+ 			_lastInvalidChecked = customSkin;
+ 			skinPostfix = '';
+ 		}
+ 	}
 
 		if(PlayState.isPixelStage) {
 			if(isSustainNote) {
@@ -422,12 +434,19 @@ class Note extends FlxSprite
 			animation.play(animName, true);
 	}
 
+	static var _cachedSkinName:String = null;
+	static var _cachedSkinPostfix:String = '';
 	public static function getNoteSkinPostfix()
 	{
-		var skin:String = '';
-		if(ClientPrefs.data.noteSkin != ClientPrefs.defaultData.noteSkin)
-			skin = '-' + ClientPrefs.data.noteSkin.trim().toLowerCase().replace(' ', '_');
-		return skin;
+		final currentSkin:String = ClientPrefs.data.noteSkin;
+		if(currentSkin == _cachedSkinName) return _cachedSkinPostfix;
+
+		_cachedSkinName = currentSkin;
+		if(currentSkin != ClientPrefs.defaultData.noteSkin)
+			_cachedSkinPostfix = '-' + currentSkin.trim().toLowerCase().replace(' ', '_');
+		else
+			_cachedSkinPostfix = '';
+		return _cachedSkinPostfix;
 	}
 
 	function loadNoteAnims() {
@@ -471,38 +490,41 @@ class Note extends FlxSprite
 	{
 		super.update(elapsed);
 
+		final songPos:Float = Conductor.songPosition;
 		if (mustPress)
 		{
-			canBeHit = (strumTime > Conductor.songPosition - (Conductor.safeZoneOffset * lateHitMult) &&
-						strumTime < Conductor.songPosition + (Conductor.safeZoneOffset * earlyHitMult));
+			final safeZone:Float = Conductor.safeZoneOffset;
+			canBeHit = (strumTime > songPos - (safeZone * lateHitMult) &&
+						strumTime < songPos + (safeZone * earlyHitMult));
 
-			if (strumTime < Conductor.songPosition - Conductor.safeZoneOffset && !wasGoodHit)
+			if (strumTime < songPos - safeZone && !wasGoodHit)
 				tooLate = true;
 		}
 		else
 		{
 			canBeHit = false;
 
-			if (!wasGoodHit && strumTime <= Conductor.songPosition)
+			if (!wasGoodHit && strumTime <= songPos)
 			{
 				if(!isSustainNote || (prevNote.wasGoodHit && !ignoreNote))
 					wasGoodHit = true;
 			}
 		}
 
-		if (tooLate && !inEditor)
-		{
-			if (alpha > 0.3)
-				alpha = 0.3;
-		}
+		if (tooLate && !inEditor && alpha > 0.3)
+			alpha = 0.3;
 	}
 
 	override public function destroy()
 	{
 		super.destroy();
 		_lastValidChecked = '';
+		_lastInvalidChecked = '';
 	}
 
+	static var _lastDirection:Float = 90;
+	static var _cachedCos:Float = 0;
+	static var _cachedSin:Float = 1;
 	public function followStrumNote(myStrum:StrumNote, fakeCrochet:Float, songSpeed:Float = 1)
 	{
 		var strumX:Float = myStrum.x;
@@ -514,7 +536,22 @@ class Note extends FlxSprite
 		distance = (0.45 * (Conductor.songPosition - strumTime) * songSpeed * multSpeed);
 		if (!myStrum.downScroll) distance *= -1;
 
-		var angleDir = strumDirection * Math.PI / 180;
+		if (strumDirection != _lastDirection)
+		{
+			_lastDirection = strumDirection;
+			if (strumDirection == 90)
+			{
+				_cachedCos = 0;
+				_cachedSin = 1;
+			}
+			else
+			{
+				var angleDir = strumDirection * Math.PI / 180;
+				_cachedCos = Math.cos(angleDir);
+				_cachedSin = Math.sin(angleDir);
+			}
+		}
+
 		if (copyAngle)
 			angle = strumDirection - 90 + strumAngle + offsetAngle;
 
@@ -522,11 +559,11 @@ class Note extends FlxSprite
 			alpha = strumAlpha * multAlpha;
 
 		if(copyX)
-			x = strumX + offsetX + Math.cos(angleDir) * distance;
+			x = strumX + offsetX + _cachedCos * distance;
 
 		if(copyY)
 		{
-			y = strumY + offsetY + correctionOffset + Math.sin(angleDir) * distance;
+			y = strumY + offsetY + correctionOffset + _cachedSin * distance;
 			if(myStrum.downScroll && isSustainNote)
 			{
 				if(PlayState.isPixelStage)
