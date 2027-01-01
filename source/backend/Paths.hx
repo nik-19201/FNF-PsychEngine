@@ -59,8 +59,8 @@ class Paths
 			}
 		}
 
-		#if cpp
-		flixel.util.FlxTimer.wait(0.25, function() {
+				#if cpp
+		new flixel.util.FlxTimer().start(0.25, function(_) {
 			cpp.vm.Gc.run(false);
 		});
 		#else
