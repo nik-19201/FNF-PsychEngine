@@ -27,15 +27,14 @@ jobs:
 
       - uses: krdlab/setup-haxe@v2
         with:
-          haxe-version: ${{ env.HAXE_VERSION }}
+          haxe-version: '4.3.6'
 
       - name: Restore build cache
         uses: actions/cache@v4
         with:
-          key: psych-mac-arm64-v3-${{ hashFiles('setup/**') }}
+          key: psych-mac-x64-${{ hashFiles('setup/**') }}
           restore-keys: |
-            psych-mac-arm64-v3-
-            psych-mac-arm64-v2-
+            psych-mac-x64-
           path: |
             ~/haxelib/
             .hxcpp_cache/
@@ -43,11 +42,11 @@ jobs:
 
       - name: Install Haxelib
         run: |
-          haxelib setup ~/haxelib
+          arch -x86_64 haxelib setup ~/haxelib
           if [ ! -d "$HOME/haxelib/lime" ]; then
-            haxelib install hxcpp > /dev/null --quiet
+            arch -x86_64 haxelib install hxcpp > /dev/null --quiet
             chmod +x ./setup/unix.sh
-            sh ./setup/unix.sh
+            arch -x86_64 sh ./setup/unix.sh
           fi
 
       - name: Skip SScript setup mode
@@ -59,26 +58,18 @@ jobs:
       - name: Compile
         run: |
           NCPU=$(sysctl -n hw.ncpu)
-          if [ ! -f "$HOME/haxelib/lime/.arm64_rebuilt_v3" ]; then
-            haxelib run lime rebuild mac -arm64 -nocolor -release -DHXCPP_COMPILE_THREADS=$NCPU
-            LIME_DIR=$(find "$HOME/haxelib/lime" -maxdepth 1 -mindepth 1 -type d | head -n 1)
-            if [ -f "$LIME_DIR/ndll/MacArm64/lime.ndll" ]; then
-              cp -f "$LIME_DIR/ndll/MacArm64/lime.ndll" "$LIME_DIR/ndll/Mac64/lime.ndll"
-            fi
-            touch "$HOME/haxelib/lime/.arm64_rebuilt_v3"
-          fi
-          haxelib run lime build mac -arm64 --app-version="1.0.4-${{ github.run_id }}" -D officialBuild -DHXCPP_COMPILE_THREADS=$NCPU
+          arch -x86_64 haxelib run lime build mac --app-version="1.0.4-${{ github.run_id }}" -D officialBuild -DHXCPP_COMPILE_THREADS=$NCPU
 
-      - name: Package ARM64 App Bundle
+      - name: Package Mac App Bundle
         run: |
           chmod +x export/release/macos/bin/*.app/Contents/MacOS/*
-          tar -zcvf PsychEngine-Mac-ARM64.tar.gz -C export/release/macos/bin .
+          tar -zcvf PsychEngine-Mac.tar.gz -C export/release/macos/bin .
 
       - name: Publish Artifact
         uses: actions/upload-artifact@v4
         with:
           name: macBuild
-          path: PsychEngine-Mac-ARM64.tar.gz
+          path: PsychEngine-Mac.tar.gz
 
   buildLinux:
     if: github.event.inputs.target == 'linux' || github.event.inputs.target == 'all'
@@ -87,7 +78,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: krdlab/setup-haxe@v2
         with:
-          haxe-version: ${{ env.HAXE_VERSION }}
+          haxe-version: '4.3.6'
       - name: Install Haxelib
         run: |
           sudo apt-get update && sudo apt-get install -y libvlc-dev libvlccore-dev
@@ -114,7 +105,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: krdlab/setup-haxe@v2
         with:
-          haxe-version: ${{ env.HAXE_VERSION }}
+          haxe-version: '4.3.6'
       - name: Install Haxelib
         run: |
           haxelib setup C:/haxelib
