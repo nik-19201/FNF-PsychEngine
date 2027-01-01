@@ -36,47 +36,60 @@ class Paths
 
 	public static var dumpExclusions:Array<String> = ['assets/shared/music/freakyMenu.$SOUND_EXT'];
 	// haya I love you for the base cache dump I took to the max
+	private static var _localTrackedMap:Map<String, Bool> = new Map<String, Bool>();
+	private static var _pathCache:Map<String, String> = new Map<String, String>();
+
+	inline private static function trackLocalAsset(key:String):Void
+	{
+		if (!_localTrackedMap.exists(key))
+		{
+			_localTrackedMap.set(key, true);
+			localTrackedAssets.push(key);
+		}
+	}
+
 	public static function clearUnusedMemory()
 	{
-		// clear non local assets in the tracked assets list
 		for (key in currentTrackedAssets.keys())
 		{
-			// if it is not currently contained within the used local assets
-			if (!localTrackedAssets.contains(key) && !dumpExclusions.contains(key))
+			if (!_localTrackedMap.exists(key) && !localTrackedAssets.contains(key) && !dumpExclusions.contains(key))
 			{
-				destroyGraphic(currentTrackedAssets.get(key)); // get rid of the graphic
-				currentTrackedAssets.remove(key); // and remove the key from local cache map
+				destroyGraphic(currentTrackedAssets.get(key));
+				currentTrackedAssets.remove(key);
 			}
 		}
 
-		// run the garbage collector for good measure lmfao
+		#if cpp
+		flixel.util.FlxTimer.wait(0.25, function() {
+			cpp.vm.Gc.run(false);
+		});
+		#else
 		System.gc();
+		#end
 	}
 
-	// define the locally tracked assets
 	public static var localTrackedAssets:Array<String> = [];
 
 	@:access(flixel.system.frontEnds.BitmapFrontEnd._cache)
 	public static function clearStoredMemory()
 	{
-		// clear anything not in the tracked assets list
+		_pathCache.clear();
 		for (key in FlxG.bitmap._cache.keys())
 		{
 			if (!currentTrackedAssets.exists(key))
 				destroyGraphic(FlxG.bitmap.get(key));
 		}
 
-		// clear all sounds that are cached
 		for (key => asset in currentTrackedSounds)
 		{
-			if (!localTrackedAssets.contains(key) && !dumpExclusions.contains(key) && asset != null)
+			if (!_localTrackedMap.exists(key) && !localTrackedAssets.contains(key) && !dumpExclusions.contains(key) && asset != null)
 			{
 				Assets.cache.clear(key);
 				currentTrackedSounds.remove(key);
 			}
 		}
-		// flags everything to be cleared out next unused memory clear
 		localTrackedAssets = [];
+		_localTrackedMap.clear();
 		#if !html5 openfl.Assets.cache.clear("songs"); #end
 	}
 
@@ -149,6 +162,11 @@ class Paths
 
 	public static function getPath(file:String, ?type:AssetType = TEXT, ?parentfolder:String, ?modsAllowed:Bool = true):String
 	{
+		final cacheKey:String = (modsAllowed ? '1:' : '0:') + (parentfolder != null ? parentfolder : '') + ':' + (currentLevel != null ? currentLevel : '') + ':' + file;
+		if (_pathCache.exists(cacheKey))
+			return _pathCache.get(cacheKey);
+
+		var resolved:String = null;
 		#if MODS_ALLOWED
 		if(modsAllowed)
 		{
@@ -156,20 +174,25 @@ class Paths
 			if (parentfolder != null) customFile = '$parentfolder/$file';
 
 			var modded:String = modFolders(customFile);
-			if(FileSystem.exists(modded)) return modded;
+			if(FileSystem.exists(modded)) resolved = modded;
 		}
 		#end
 
-		if (parentfolder != null)
-			return getFolderPath(file, parentfolder);
-
-		if (currentLevel != null && currentLevel != 'shared')
+		if (resolved == null)
 		{
-			var levelPath = getFolderPath(file, currentLevel);
-			if (OpenFlAssets.exists(levelPath, type))
-				return levelPath;
+			if (parentfolder != null)
+				resolved = getFolderPath(file, parentfolder);
+			else if (currentLevel != null && currentLevel != 'shared')
+			{
+				var levelPath = getFolderPath(file, currentLevel);
+				resolved = OpenFlAssets.exists(levelPath, type) ? levelPath : getSharedPath(file);
+			}
+			else
+				resolved = getSharedPath(file);
 		}
-		return getSharedPath(file);
+
+		_pathCache.set(cacheKey, resolved);
+		return resolved;
 	}
 
 	inline static public function getFolderPath(file:String, folder = "shared")
@@ -232,7 +255,7 @@ class Paths
 		var bitmap:BitmapData = null;
 		if (currentTrackedAssets.exists(key))
 		{
-			localTrackedAssets.push(key);
+				trackLocalAsset(key);
 			return currentTrackedAssets.get(key);
 		}
 		return cacheBitmap(key, parentFolder, bitmap, allowGPU);
@@ -276,7 +299,7 @@ class Paths
 		graph.destroyOnNoUse = false;
 
 		currentTrackedAssets.set(key, graph);
-		localTrackedAssets.push(key);
+		trackLocalAsset(key);
 		return graph;
 	}
 
@@ -413,11 +436,10 @@ class Paths
 		#end
 	}
 
+		private static final _invalidSongChars:EReg = ~/[~&;:<>#\s]/g;
+	private static final _hideSongChars:EReg = ~/[.,'"%?!]/g;
 	inline static public function formatToSongPath(path:String) {
-		final invalidChars = ~/[~&;:<>#\s]/g;
-		final hideChars = ~/[.,'"%?!]/g;
-
-		return hideChars.replace(invalidChars.replace(path, '-'), '').trim().toLowerCase();
+		return _hideSongChars.replace(_invalidSongChars.replace(path, '-'), '').trim().toLowerCase();
 	}
 
 	public static var currentTrackedSounds:Map<String, Sound> = [];
@@ -425,7 +447,6 @@ class Paths
 	{
 		var file:String = getPath(Language.getFileTranslation(key) + '.$SOUND_EXT', SOUND, path, modsAllowed);
 
-		//trace('precaching sound: $file');
 		if(!currentTrackedSounds.exists(file))
 		{
 			#if sys
@@ -442,7 +463,7 @@ class Paths
 				return FlxAssets.getSound('flixel/sounds/beep');
 			}
 		}
-		localTrackedAssets.push(file);
+		trackLocalAsset(file);
 		return currentTrackedSounds.get(file);
 	}
 
